@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Power Mac G5 PCIe: rozpracowanie przycisku Power pod MorphOS">
+<title>Power Mac G5 PCIe: rozpracowanie przycisku Power pod MorphOS — G5pwrbtn</title>
+<link rel="stylesheet" href="styles.css">
+<link rel="alternate" hreflang="en" href="en.html">
+</head>
+<body>
+<header class="topbar"><nav aria-label="Nawigacja"><a class="brand" href="index.html"><span class="power" aria-hidden="true">⏻</span> G5pwrbtn</a><div class="links"><a href="en.html" hreflang="en">English</a><a href="https://github.com/uzizagan/g5pwrbtn">GitHub ↗</a></div></nav></header>
+<main><article>
+<header class="hero"><p class="meta">16 grudnia 2026 · PowerPC · MorphOS · Reverse engineering · SMU</p><h1>Power Mac G5 PCIe: rozpracowanie przycisku Power pod MorphOS</h1><p class="byline">UZi · PowerMac11,2</p></header>
+<div class="content">
+<h2>Od pomysłu do testów na fizycznym sprzęcie</h2>
+<p>Projekt rozpoczął się od sugestii developera MorphOS, aby sprawdzić, w jaki sposób Power Mac G5 PCIe (PowerMac11,2) przekazuje systemowi informację o naciśnięciu przedniego przycisku zasilania.</p>
+<p>Zamiast zgadywać znaczenie rejestrów i komend, zdecydowaliśmy się porównać działanie oryginalnego sterownika Apple, zrzuty drzewa urządzeń i istniejącą implementację SMU w MorphOS. Udało się przejść od analizy binarnej do komunikacji z prawdziwym kontrolerem SMU oraz natywnego programu reagującego na fizyczne naciśnięcie przycisku.</p>
+<h2>Rozpracowanie protokołu SMU</h2>
+<p>Na PowerMac11,2 z Sorbet Leopard 10.5.9 przeanalizowaliśmy AppleSMU 1.2.1d1. Przy użyciu DTrace zarejestrowano rzeczywistą ścieżkę powiadomienia domeny zarządzania energią XNU (<code>0x08</code>).</p>
+<p>Analiza sterownika wskazała, że dane przycisku są obsługiwane przez kontroler SMU, a zdarzenie jest przekazywane w odroczonej ścieżce obsługi przerwania.</p>
+<div class="table-wrap"><table><thead><tr><th scope="col">Komenda SMU</th><th scope="col">Funkcja</th></tr></thead><tbody><tr><td><code>0xEA</code></td><td>Odczyt informacji o firmware</td></tr><tr><td><code>0xDC</code></td><td>Odczyt stanu przełączników</td></tr><tr><td><code>0x78</code></td><td>Odczyt oczekującego zdarzenia</td></tr><tr><td><code>0xDF</code></td><td>Konfiguracja zachowania przycisku</td></tr></tbody></table></div>
+<p>Podstawowe ustalenia są zgodne również z analizą innej wersji sterownika AppleSMU (1.1.1d2). W nowszej wersji zidentyfikowano dodatkową ścieżkę zależną od firmware&#x27;u. Jej ostateczne potwierdzenie pod MorphOS wymaga przechwycenia rzeczywistych odpowiedzi zdarzeniowych.</p>
+<h2>Testy pod MorphOS</h2>
+<p>Natywne narzędzie diagnostyczne wykorzystało istniejący transport SMU w Keylargo. Odczyt wersji firmware&#x27;u zwrócił 13 bajtów, identycznych z informacją uzyskaną w OS X:</p>
+<pre><code>reply=0d00a0851a0067844a0001aa04
+comparison_word=0x00a0</code></pre>
+<p>Następnie zarejestrowano 50 próbek statusu przełączników i cztery pełne cykle fizycznego naciśnięcia i zwolnienia przycisku.</p>
+<div class="table-wrap"><table><thead><tr><th scope="col">Stan przycisku</th><th scope="col">Odczyt SMU</th></tr></thead><tbody><tr><td>Spoczynek</td><td><code>0x04</code></td></tr><tr><td>Wciśnięty</td><td><code>0x0C</code></td></tr><tr><td>Pierwsza próbka po zwolnieniu</td><td><code>0x44</code></td></tr><tr><td>Powrót do spoczynku</td><td><code>0x04</code></td></tr></tbody></table></div>
+<p>Bit <code>0x08</code> odpowiada za obserwowany stan przycisku. Dodatkowy bit <code>0x40</code> pojawiający się po zwolnieniu wymaga jeszcze ustalenia dokładnej semantyki; nie traktujemy go samodzielnie jako kolejnego naciśnięcia.</p>
+<h2>Od statusu przycisku do reakcji systemu</h2>
+<p>Przygotowany program SMUPowerButton R6 wykorzystuje pełne przejście stanu przycisku i po potwierdzonym zwolnieniu wywołuje publiczną metodę oszczędzania energii monitora w Intuition.</p>
+<pre><code>Fizyczny przycisk Power
+          |
+          v
+         SMU
+          |
+          v
+  Keylargo: odczyt stanu 0xDC
+          |
+          v
+  Detektor naciśnięcia i zwolnienia
+          |
+          v
+  Intuition: MM_EnterPowerSaveMode</code></pre>
+<p>Fragment rzeczywistego logu z PowerMac11,2:</p>
+<pre><code>sample 05: 0x0c
+PRESS detected; release now
+sample 06: 0x0c
+sample 07: 0x44
+POWER_BUTTON_COMPLETE
+SMU sampling stopped.
+Requesting monitor power save...
+MM_EnterPowerSaveMode returned 0x00000000
+MM_ExitBlanker returned 0x00000000</code></pre>
+<p>Kompilacja i wykonanie programu na prawdziwym G5 zakończyły się powodzeniem. Log potwierdza wywołanie metod monitora; fizyczne wygaszenie oraz jego wybudzenie wymagają jeszcze osobnego potwierdzenia. Program nie usypia ani nie wyłącza całego komputera.</p>
+<h2>Następny krok: obsługa przez IRQ</h2>
+<p>Analiza obrazu systemowego MorphOS w połączeniu z drzewem urządzeń pozwoliła przyporządkować trzy sprzętowe źródła przerwań:</p>
+<div class="table-wrap"><table><thead><tr><th scope="col">Źródło sprzętowe</th><th scope="col">Funkcja</th></tr></thead><tbody><tr><td>48</td><td>Powiadomienia SMU (<code>smu-interrupt</code>)</td></tr><tr><td>53</td><td>Doorbell transportu SMU</td></tr><tr><td>47</td><td>Przełącznik serwisowy (<code>programmer-switch</code>)</td></tr></tbody></table></div>
+<p>Przygotowano przenośny dekoder zdarzeń i adapter, który można podłączyć do istniejącego właściciela SMU. Docelowy sterownik powinien korzystać z mechanizmu zdarzeń, zamiast stale odpytywać kontroler, z zachowaniem obsługi termiki i innych funkcji SMU.</p>
+<p>Do zakończenia integracji pozostaje zweryfikowanie rzeczywistego strumienia zdarzeń <code>0x78</code> w MorphOS i połączenie go z systemową ścieżką obsługi przerwania. Kod źródłowy, diagnostyka i dokumentacja zostały przygotowane do przekazania developerom MorphOS.</p>
+<h2>Stan projektu</h2>
+<ul><li><strong>Potwierdzone sprzętowo:</strong> komunikacja z SMU, odczyt firmware&#x27;u i stan fizycznego przycisku w MorphOS.</li><li><strong>Potwierdzone dynamicznie w OS X:</strong> propagacja zdarzenia Power do systemu operacyjnego.</li><li><strong>Przygotowane i przetestowane programowo:</strong> dekoder zdarzeń, adapter IRQ i narzędzia testujące monitor.</li><li><strong>Do ukończenia:</strong> natywna obsługa IRQ, surowe odpowiedzi zdarzeniowe SMU i potwierdzenie fizycznego działania oszczędzania energii monitora.</li></ul>
+<p>Pakiet testów obejmuje 198 asercji dekodera, 80 testów adaptera IRQ, regresję 50 rzeczywistych próbek i 138 asercji detektora R6. Testy adaptera IRQ są symulacjami, nie pomiarami działającego handlera sprzętowego.</p>
+<h2>Współpraca</h2>
+<p>Projekt realizowany przez UZi przy wsparciu ChatGPT: przygotowanie i weryfikacja rzeczywistej platformy sprzętowej, analiza binarna wspomagana przez AI, tworzenie kodu C, testowanie natywne oraz przygotowanie materiałów do współpracy z mosteam.</p>
+<h2>Odniesienia</h2>
+<ul><li><a href="https://morphos-team.net/releasenotes/3.21">MorphOS — informacje o wydaniu 3.21</a></li><li><a href="https://morphos-team.net/sdk/includes/intuition/monitorclass.html">MorphOS SDK — monitorclass</a></li><li><a href="https://codebrowser.dev/linux/linux/drivers/macintosh/smu.c.html">Linux — sterownik SMU</a></li></ul>
+<p><em>To raport z prac badawczo-rozwojowych, a nie ogłoszenie gotowego sterownika systemowego. Nie udostępnia binariów własnościowych.</em></p>
+</div>
+</article></main>
+<footer><span>UZi · G5pwrbtn</span><a href="2026-12-16-powermac11-2-smu-power-button.pl.md">Markdown · PL</a><a href="https://github.com/uzizagan/g5pwrbtn">Dokumentacja projektu</a></footer>
+</body></html>

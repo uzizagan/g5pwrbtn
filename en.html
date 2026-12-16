@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Power Mac G5 PCIe: investigating Power button support in MorphOS">
+<title>Power Mac G5 PCIe: investigating Power button support in MorphOS — G5pwrbtn</title>
+<link rel="stylesheet" href="styles.css">
+<link rel="alternate" hreflang="pl" href="index.html">
+</head>
+<body>
+<header class="topbar"><nav aria-label="Navigation"><a class="brand" href="en.html"><span class="power" aria-hidden="true">⏻</span> G5pwrbtn</a><div class="links"><a href="index.html" hreflang="pl">Polski</a><a href="https://github.com/uzizagan/g5pwrbtn">GitHub ↗</a></div></nav></header>
+<main><article>
+<header class="hero"><p class="meta">December 16, 2026 · PowerPC · MorphOS · Reverse engineering · SMU</p><h1>Power Mac G5 PCIe: investigating Power button support in MorphOS</h1><p class="byline">UZi · PowerMac11,2</p></header>
+<div class="content">
+<h2>From an idea to real hardware testing</h2>
+<p>This project started with a suggestion from a MorphOS developer to investigate how the PCIe Power Mac G5 (PowerMac11,2) reports its physical front-panel Power button to the operating system.</p>
+<p>Rather than guessing register and command semantics, we compared Apple&#x27;s original driver, device-tree data and the existing MorphOS SMU implementation. The investigation progressed from static binary analysis to real SMU communication and a native diagnostic program responding to physical button presses.</p>
+<h2>Reconstructing the SMU protocol</h2>
+<p>On a PowerMac11,2 running Sorbet Leopard 10.5.9, we analyzed AppleSMU 1.2.1d1. DTrace captured the real Power notification path through to the XNU root power domain (notification <code>0x08</code>).</p>
+<p>Driver analysis indicates that the physical button is handled by the SMU controller, and the event is delivered through deferred interrupt processing.</p>
+<div class="table-wrap"><table><thead><tr><th scope="col">SMU command</th><th scope="col">Function</th></tr></thead><tbody><tr><td><code>0xEA</code></td><td>Read firmware information</td></tr><tr><td><code>0xDC</code></td><td>Read switch state</td></tr><tr><td><code>0x78</code></td><td>Read a pending event</td></tr><tr><td><code>0xDF</code></td><td>Configure Power button behavior</td></tr></tbody></table></div>
+<p>The fundamental findings also agree with an analysis of another AppleSMU version (1.1.1d2). The newer version contains an additional firmware-dependent path. Its behavior on MorphOS still needs validation with actual raw event replies.</p>
+<h2>Testing on MorphOS</h2>
+<p>A native diagnostic tool used the existing SMU transport in Keylargo. The firmware query returned 13 bytes identical to the data obtained in OS X:</p>
+<pre><code>reply=0d00a0851a0067844a0001aa04
+comparison_word=0x00a0</code></pre>
+<p>We then recorded 50 switch-state samples containing four complete physical button press/release cycles.</p>
+<div class="table-wrap"><table><thead><tr><th scope="col">Button state</th><th scope="col">SMU switch value</th></tr></thead><tbody><tr><td>Idle</td><td><code>0x04</code></td></tr><tr><td>Pressed</td><td><code>0x0C</code></td></tr><tr><td>First sample after release</td><td><code>0x44</code></td></tr><tr><td>Idle again</td><td><code>0x04</code></td></tr></tbody></table></div>
+<p>Bit <code>0x08</code> corresponds to the observed physical button state. The additional <code>0x40</code> flag appearing after release still requires further investigation; we do not interpret it alone as another press.</p>
+<h2>From button state to an operating system action</h2>
+<p>The SMUPowerButton R6 diagnostic observes a complete press/release cycle and then invokes the public monitor power-saving method in Intuition.</p>
+<pre><code>Physical Power button
+         |
+         v
+        SMU
+         |
+         v
+  Keylargo: 0xDC switch-state read
+         |
+         v
+  Press and release detector
+         |
+         v
+  Intuition: MM_EnterPowerSaveMode</code></pre>
+<p>Excerpt from an actual PowerMac11,2 capture:</p>
+<pre><code>sample 05: 0x0c
+PRESS detected; release now
+sample 06: 0x0c
+sample 07: 0x44
+POWER_BUTTON_COMPLETE
+SMU sampling stopped.
+Requesting monitor power save...
+MM_EnterPowerSaveMode returned 0x00000000
+MM_ExitBlanker returned 0x00000000</code></pre>
+<p>Native compilation and program execution succeeded on the real G5. The log demonstrates invocation of the monitor methods; physical monitor blanking and wake behavior still require separate confirmation. This diagnostic does not suspend or shut down the computer.</p>
+<h2>Next step: IRQ-driven support</h2>
+<p>Analysis of the MorphOS boot image, combined with the actual device tree, identified three hardware interrupt sources:</p>
+<div class="table-wrap"><table><thead><tr><th scope="col">Hardware source</th><th scope="col">Purpose</th></tr></thead><tbody><tr><td>48</td><td>SMU notifications (<code>smu-interrupt</code>)</td></tr><tr><td>53</td><td>SMU transport doorbell</td></tr><tr><td>47</td><td>Service switch (<code>programmer-switch</code>)</td></tr></tbody></table></div>
+<p>A portable event decoder and an integration adapter for the existing SMU owner have been implemented. The final system driver should use the existing event-driven path rather than continuous polling, while preserving thermal management and the other SMU functions.</p>
+<p>The remaining integration task is to verify the real <code>0x78</code> event stream on MorphOS and connect it to the system&#x27;s interrupt handling. Source code, diagnostic tools and documentation have been packaged for the MorphOS developers.</p>
+<h2>Project status</h2>
+<ul><li><strong>Confirmed on real hardware:</strong> SMU transport, firmware read and physical switch-state detection under MorphOS.</li><li><strong>Dynamically verified on OS X:</strong> propagation of a Power event to the operating system.</li><li><strong>Implemented and software-tested:</strong> event decoder, IRQ adapter and monitor test tools.</li><li><strong>In progress:</strong> native IRQ integration, raw SMU event capture and physical verification of monitor power-saving behavior.</li></ul>
+<p>The test suite includes 198 decoder assertions, 80 IRQ adapter checks, regression replay of 50 real switch samples, and 138 R6 detector assertions. The IRQ adapter checks are simulations, not hardware IRQ measurements.</p>
+<h2>Collaboration</h2>
+<p>Project by UZi with ChatGPT assistance: real hardware preparation and testing, AI-assisted binary analysis, C code implementation, native verification, and documentation for collaboration with mosteam.</p>
+<h2>References</h2>
+<ul><li><a href="https://morphos-team.net/releasenotes/3.21">MorphOS 3.21 release notes</a></li><li><a href="https://morphos-team.net/sdk/includes/intuition/monitorclass.html">MorphOS SDK — monitorclass</a></li><li><a href="https://codebrowser.dev/linux/linux/drivers/macintosh/smu.c.html">Linux — SMU driver</a></li></ul>
+<p><em>This is a research and development worklog, not an announcement of a completed system driver. No proprietary binaries are distributed.</em></p>
+</div>
+</article></main>
+<footer><span>UZi · G5pwrbtn</span><a href="2026-12-16-powermac11-2-smu-power-button.en.md">Markdown · EN</a><a href="https://github.com/uzizagan/g5pwrbtn">Project documentation</a></footer>
+</body></html>
