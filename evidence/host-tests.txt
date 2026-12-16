@@ -1,0 +1,17 @@
+x86_64
+cc (Debian 14.2.0-19) 14.2.0
+rm -rf build
+mkdir -p build
+cc -Isrc -O2 -std=c99 -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror src/smu_switch.c tests/test_smu_switch.c -o build/test_smu_switch
+cc -Isrc -O2 -std=c99 -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror -DSMU_PB_HOST_TEST src/SMUPowerButton.c -o build/test_smu_oneshot
+cc -Isrc -Itests -O2 -std=c99 -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror -DSMU_PB_NATIVE_MOCK src/SMUPowerButton.c -o build/test_smu_native_mock
+cc -Isrc -Itests -O2 -std=c99 -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror -Wno-unused-function -Wno-unused-variable -DSMU_PB_NATIVE_MOCK src/MonitorPowerTest.c -o build/test_monitor_native_mock
+build/test_smu_switch
+OK: 50 actual captured samples -> 4 presses, 4 releases, 4 cycles, 5 flag-0x40 samples (incl. baseline)
+OK: duplicate, stale flag, missed sample, initial held button, counter saturation cases
+build/test_smu_oneshot
+OK: 138 checks, captured-status replay / single-cycle logic only
+python3 tests/test_r6_wrapper.py build/test_smu_native_mock
+OK: 17 wrapper scenarios, mocked SMU + Intuition only
+python3 tests/test_monitor_wrapper.py build/test_monitor_native_mock
+OK: 10 standalone monitor scenarios, mock Intuition only

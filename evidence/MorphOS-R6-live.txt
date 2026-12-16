@@ -1,0 +1,49 @@
+User-reported native hardware capture, 2026-12-16.
+Simplified R6 source with same hardware and monitorclass logic.
+Native build succeeded after omitting -lamiga from the GCC 9.5.0 command.
+No separate visual confirmation of monitor DPMS/wake recorded yet.
+
+$ SMUPowerButton --display-test
+Requesting monitor power save...
+MM_EnterPowerSaveMode returned 0x00000000
+MM_ExitBlanker returned 0x00000000
+
+$ SMUPowerButton --button-display-test
+SMUPowerButton R6 - PowerMac11,2 / G5 / Exec 51.68
+Expected build/resources: match
+Keep Power released until ARMED.
+sample 00: 0x44
+sample 01: 0x04
+ARMED: press POWER briefly now
+sample 02: 0x04
+sample 03: 0x04
+sample 04: 0x04
+sample 05: 0x0c
+PRESS detected; release now
+sample 06: 0x0c
+sample 07: 0x44
+POWER_BUTTON_COMPLETE
+SMU sampling stopped.
+Requesting monitor power save...
+MM_EnterPowerSaveMode returned 0x00000000
+MM_ExitBlanker returned 0x00000000
+
+$ ./SMUPowerButton --button-display
+SMUPowerButton R6 - PowerMac11,2 / G5 / Exec 51.68
+Expected build/resources: match
+Keep Power released until ARMED.
+sample 00: 0x04
+sample 01: 0x04
+ARMED: press POWER briefly now
+sample 02: 0x04
+sample 03: 0x04
+sample 04: 0x04
+sample 05: 0x04
+sample 06: 0x04
+sample 07: 0x0c
+PRESS detected; release now
+sample 08: 0x44
+POWER_BUTTON_COMPLETE
+SMU sampling stopped.
+Requesting monitor power save...
+MM_EnterPowerSaveMode returned 0x00000000

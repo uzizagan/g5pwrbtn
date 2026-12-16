@@ -1,0 +1,36 @@
+User-reported actual hardware capture, 2026-12-16.
+PowerMac11,2 / G5 / Exec 51.68
+Keylargo 50.17 (27.1.2022), SMU 50.4 (8.2.2023)
+
+$ SMUVersionProbe --read-version-powermac11-2
+SMUVersionProbe r2 - one version read requested
+Exec 51.68
+System: PowerMac11,2
+CPU family: G5
+Expected build/resources: match
+BEGIN read of firmware version (0xea only)
+transport return=13
+reply=0d00a0851a0067844a0001aa04
+comparison_word=0x00a0
+END version read only; power event not read.
+
+$ ./SMUSwitchProbe --sample-powermac11-2
+SMUSwitchProbe r3 - PowerMac11,2 / G5 / Exec 51.68
+Expected build/resources: match
+BEGIN switch state test (0xdc only, at most 50 samples)
+sample 00: state=0x44 power_bit=0 baseline
+sample 01: state=0x04 power_bit=0
+sample 08: state=0x0c power_bit=1 POWER BIT CHANGED
+sample 09: state=0x44 power_bit=0 POWER BIT CHANGED
+sample 14: state=0x0c power_bit=1 POWER BIT CHANGED
+sample 15: state=0x44 power_bit=0 POWER BIT CHANGED
+sample 27: state=0x0c power_bit=1 POWER BIT CHANGED
+sample 28: state=0x0c power_bit=1
+sample 29: state=0x44 power_bit=0 POWER BIT CHANGED
+sample 35: state=0x0c power_bit=1 POWER BIT CHANGED
+sample 36: state=0x44 power_bit=0 POWER BIT CHANGED
+sample 49: state=0x04 power_bit=0
+END power_bit_transitions=8; no event read or power action
+
+Excerpt; intermediate idle samples omitted here only. Full 50 measured
+samples are preserved in R3-observed-switch-samples.csv.
